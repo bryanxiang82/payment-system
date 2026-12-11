@@ -15,4 +15,5 @@ dependency-reduced-pom.xml
 .gradle
 README.html
 .idea
+.vscode
 *.iml

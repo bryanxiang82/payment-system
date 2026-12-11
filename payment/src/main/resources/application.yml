@@ -1,0 +1,114 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: payment-system
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        namespace: ${NACOS_NAMESPACE:public}
+        group: ${NACOS_GROUP:DEFAULT_GROUP}
+      config:
+        enabled: ${NACOS_CONFIG_ENABLED:true}
+        import-check:
+          enabled: false
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        namespace: ${NACOS_NAMESPACE:public}
+        group: ${NACOS_GROUP:DEFAULT_GROUP}
+        file-extension: yaml
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: jdbc:postgresql://localhost:5432/payment
+    username: payment
+    password: payment
+    hikari:
+      initialization-fail-timeout: 60000
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI:http://localhost:8180/realms/payment}
+          jwk-set-uri: ${SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI:http://localhost:8180/realms/payment/protocol/openid-connect/certs}
+
+payment:
+  idempotency:
+    reserve-ttl: 30s
+    cache-ttl: 24h
+  runtime:
+    max-transfer-minor: 5000000
+    lock-wait-timeout: 2s
+    lock-lease-ttl: 10s
+    bulkhead-max-concurrent-calls: 32
+    bulkhead-max-wait-duration: 500ms
+    rate-limit-for-period: 100
+    rate-limit-refresh-period: 1s
+    rate-limit-timeout-duration: 200ms
+  outbox:
+    enabled: true
+    poll-ms: 1000
+    claim-stale: 30s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+      group:
+        readiness:
+          include: readinessState,db
+        liveness:
+          include: livenessState
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: payment-system
+    ledger: CP
+    notifications: eventual
+
+logging:
+  level:
+    com.example.payment: INFO
+---
+spring:
+  config:
+    activate:
+      on-profile: "!test"
+    import: optional:nacos:${spring.application.name}.yaml

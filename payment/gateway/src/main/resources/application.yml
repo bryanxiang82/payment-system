@@ -1,0 +1,115 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+keycloak:
+  public-url: ${KEYCLOAK_PUBLIC_URL:http://localhost:8180}
+
+gateway:
+  post-logout-redirect-uri: ${GATEWAY_POST_LOGOUT_REDIRECT_URI:http://localhost:8080/}
+  resilience:
+    timeout: ${GATEWAY_RESILIENCE_TIMEOUT:5s}
+    wait-in-open-state: ${GATEWAY_RESILIENCE_OPEN_WAIT:10s}
+
+spring:
+  application:
+    name: payment-gateway
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+        server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+        namespace: ${NACOS_NAMESPACE:public}
+        group: ${NACOS_GROUP:DEFAULT_GROUP}
+    loadbalancer:
+      health-check:
+        initial-delay: 5s
+        interval: 15s
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: notification-api
+              uri: ${NOTIFICATION_UPSTREAM_URI:lb://payment-notification}
+              predicates:
+                - Path=/api/notifications,/api/notifications/**,/api/admin/notifications,/api/admin/notifications/**
+              filters:
+                - TokenRelay=
+                - name: CircuitBreaker
+                  args:
+                    name: notificationApiCircuitBreaker
+                    fallbackUri: forward:/fallback/notification-api
+                    statusCodes:
+                      - INTERNAL_SERVER_ERROR
+                      - BAD_GATEWAY
+                      - SERVICE_UNAVAILABLE
+                      - GATEWAY_TIMEOUT
+                - name: Retry
+                  args:
+                    retries: 2
+                    methods: GET
+                    series: SERVER_ERROR
+                    exceptions:
+                      - java.io.IOException
+                      - java.util.concurrent.TimeoutException
+            - id: payment-api
+              uri: ${PAYMENT_UPSTREAM_URI:lb://payment-system}
+              predicates:
+                - Path=/api/**
+              filters:
+                - TokenRelay=
+                - name: CircuitBreaker
+                  args:
+                    name: paymentApiCircuitBreaker
+                    fallbackUri: forward:/fallback/payment-api
+                    statusCodes:
+                      - INTERNAL_SERVER_ERROR
+                      - BAD_GATEWAY
+                      - SERVICE_UNAVAILABLE
+                      - GATEWAY_TIMEOUT
+                - name: Retry
+                  args:
+                    retries: 2
+                    methods: GET
+                    series: SERVER_ERROR
+                    exceptions:
+                      - java.io.IOException
+                      - java.util.concurrent.TimeoutException
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI:http://localhost:8180/realms/payment}
+          jwk-set-uri: ${SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI:http://localhost:8180/realms/payment/protocol/openid-connect/certs}
+      client:
+        registration:
+          payment-browser:
+            client-id: payment-browser
+            provider: payment-keycloak
+            client-authentication-method: none
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: openid,payment.read,payment.write
+        provider:
+          payment-keycloak:
+            authorization-uri: ${KEYCLOAK_PUBLIC_URL:http://localhost:8180}/realms/payment/protocol/openid-connect/auth
+            token-uri: ${KEYCLOAK_INTERNAL_URL:http://localhost:8180}/realms/payment/protocol/openid-connect/token
+            jwk-set-uri: ${SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI:http://localhost:8180/realms/payment/protocol/openid-connect/certs}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  endpoint:
+    health:
+      probes:
+        enabled: true

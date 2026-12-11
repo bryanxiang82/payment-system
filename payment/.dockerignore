@@ -1,0 +1,7 @@
+target/*
+!target/payment-system.jar
+gateway
+notification
+observability
+k8s
+keycloak

@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: payment
+resources:
+  - k8s/namespace.yaml
+  - k8s/rbac.yaml
+  - k8s/secret.yaml
+  - k8s/configmap.yaml
+  - k8s/postgres.yaml
+  - k8s/redis.yaml
+  - k8s/nacos.yaml
+  - k8s/kafka.yaml
+  - k8s/keycloak.yaml
+  - k8s/payment.yaml
+  - k8s/notification.yaml
+  - k8s/gateway.yaml
+  - k8s/observability.yaml
+  - k8s/ingress.yaml
+  - k8s/hpa.yaml
+  - k8s/networkpolicy.yaml
+configMapGenerator:
+  - name: keycloak-import
+    files:
+      - payment-realm.json=keycloak/payment-realm.json
+  - name: keycloak-bootstrap
+    files:
+      - bootstrap.sh=keycloak/bootstrap.sh
+  - name: grafana-datasources
+    files:
+      - prometheus.yml=observability/grafana/provisioning/datasources/prometheus.yml
+  - name: grafana-dashboard-provider
+    files:
+      - dashboards.yml=observability/grafana/provisioning/dashboards/dashboards.yml
+  - name: grafana-dashboards
+    files:
+      - payment-overview.json=observability/grafana/dashboards/payment-overview.json
+generatorOptions:
+  disableNameSuffixHash: true

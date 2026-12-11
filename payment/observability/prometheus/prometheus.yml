@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: payment-system
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - names: ["payment"]
+        type: A
+        port: 8080
+
+  - job_name: payment-notification
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - names: ["notification"]
+        type: A
+        port: 8080
+
+  - job_name: payment-gateway
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - names: ["gateway"]
+        type: A
+        port: 8080
