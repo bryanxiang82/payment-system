@@ -23,7 +23,7 @@ public class SecurityConfig {
         .authorizeExchange(exchange -> exchange
             .pathMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
                 "/actuator/prometheus", "/actuator/metrics", "/actuator/metrics/**",
-                "/", "/login/**", "/oauth2/**")
+                "/", "/index.html", "/assets/**", "/favicon.ico", "/login/**", "/oauth2/**")
             .permitAll()
             .pathMatchers("/api/**", "/fallback/**").authenticated()
             .anyExchange().denyAll())

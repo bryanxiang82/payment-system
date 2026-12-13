@@ -68,6 +68,10 @@ ensure_user payment-admin payment-admin@example.test Payment Administrator "$PAY
 
 client_id=$(browser_client_id)
 test -n "$client_id"
+"$KCADM" update "clients/$client_id" --config "$CONFIG" -r payment \
+  -s 'redirectUris=["http://localhost:8080/login/oauth2/code/payment-browser","http://localhost:5173/login/oauth2/code/payment-browser"]' \
+  -s 'webOrigins=["http://localhost:8080","http://localhost:5173"]' \
+  -s 'attributes."post.logout.redirect.uris"="http://localhost:8080/*##http://localhost:5173/*"' >/dev/null
 ensure_mapper "$client_id" preferred-username \
   '{"name":"preferred-username","protocol":"openid-connect","protocolMapper":"oidc-usermodel-property-mapper","consentRequired":false,"config":{"user.attribute":"username","claim.name":"preferred_username","jsonType.label":"String","access.token.claim":"true","id.token.claim":"true","userinfo.token.claim":"true","introspection.token.claim":"true"}}'
 ensure_mapper "$client_id" realm-roles \

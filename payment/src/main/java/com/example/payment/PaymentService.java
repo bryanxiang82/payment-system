@@ -98,6 +98,22 @@ public class PaymentService {
       recordTransferMetric(outcome);
       return outcome;
     }
+    catch (PaymentException.RateLimitExceeded ex) {
+      recordRejectionMetric("rate_limit");
+      throw ex;
+    }
+    catch (PaymentException.BulkheadFull ex) {
+      recordRejectionMetric("bulkhead_full");
+      throw ex;
+    }
+    catch (PaymentException.AccountBusy ex) {
+      recordRejectionMetric("account_busy");
+      throw ex;
+    }
+    catch (PaymentException.IdempotencyInProgress ex) {
+      recordRejectionMetric("idempotency_in_progress");
+      throw ex;
+    }
     finally {
       if (sample != null) {
         sample.stop(Timer.builder("payment_transfer_duration")
@@ -170,6 +186,12 @@ public class PaymentService {
   private void recordLockMetric(String outcome) {
     if (meterRegistry != null) {
       meterRegistry.counter("payment_lock_events", "outcome", outcome).increment();
+    }
+  }
+
+  private void recordRejectionMetric(String reason) {
+    if (meterRegistry != null) {
+      meterRegistry.counter("payment_concurrency_rejections", "reason", reason).increment();
     }
   }
 

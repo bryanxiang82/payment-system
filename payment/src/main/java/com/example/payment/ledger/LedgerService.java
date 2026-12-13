@@ -45,6 +45,10 @@ public class LedgerService {
     }
 
     List<AccountRow> locked = store.lockAccounts(command.fromAccountId(), command.toAccountId());
+    existing = store.findByIdempotencyKey(command.idempotencyKey());
+    if (existing.isPresent()) {
+      return replay(existing.get(), command.requestHash());
+    }
     AccountRow from = find(locked, command.fromAccountId());
     AccountRow to = find(locked, command.toAccountId());
     if (from == null) {

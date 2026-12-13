@@ -8,6 +8,7 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -123,7 +124,8 @@ public class RedisDistributedLock implements DistributedLock {
         return false;
       }
       try {
-        Thread.sleep(Math.min(backoffMs, remainingMs));
+        long jitterMs = ThreadLocalRandom.current().nextLong(2L, 9L);
+        Thread.sleep(Math.min(backoffMs + jitterMs, remainingMs));
       }
       catch (InterruptedException ex) {
         Thread.currentThread().interrupt();

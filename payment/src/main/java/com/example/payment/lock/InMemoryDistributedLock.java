@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -68,7 +69,8 @@ public class InMemoryDistributedLock implements DistributedLock {
         return false;
       }
       try {
-        Thread.sleep(Math.min(10L, remainingMs));
+        long sleepMs = ThreadLocalRandom.current().nextLong(1L, 6L);
+        Thread.sleep(Math.min(sleepMs, remainingMs));
       }
       catch (InterruptedException ex) {
         Thread.currentThread().interrupt();

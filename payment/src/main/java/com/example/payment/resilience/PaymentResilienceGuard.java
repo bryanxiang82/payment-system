@@ -36,25 +36,45 @@ public class PaymentResilienceGuard {
 
   private final Bulkhead paymentBulkhead;
 
-  private final RateLimiter paymentRateLimiter;
+  private final RateLimiterRegistry rateLimiterRegistry;
+
+  private volatile RateLimiter paymentRateLimiter;
 
   private final CircuitBreaker outboxCircuitBreaker;
 
+  private final PaymentRuntimeProperties properties;
+
+  private volatile int appliedBulkheadMaxConcurrentCalls;
+
+  private volatile Duration appliedBulkheadMaxWaitDuration;
+
+  private volatile int appliedRateLimitForPeriod;
+
+  private volatile Duration appliedRateLimitRefreshPeriod;
+
+  private volatile Duration appliedRateLimitTimeoutDuration;
+
   public PaymentResilienceGuard(PaymentRuntimeProperties properties, ObjectProvider<MeterRegistry> meterRegistries) {
+    this.properties = properties;
+    this.appliedBulkheadMaxConcurrentCalls = Math.max(1, properties.getBulkheadMaxConcurrentCalls());
+    this.appliedBulkheadMaxWaitDuration = properties.getBulkheadMaxWaitDuration();
     BulkheadConfig bulkheadConfig = BulkheadConfig.custom()
-        .maxConcurrentCalls(Math.max(1, properties.getBulkheadMaxConcurrentCalls()))
-        .maxWaitDuration(properties.getBulkheadMaxWaitDuration())
+        .maxConcurrentCalls(this.appliedBulkheadMaxConcurrentCalls)
+        .maxWaitDuration(this.appliedBulkheadMaxWaitDuration)
         .build();
     BulkheadRegistry bulkheadRegistry = BulkheadRegistry.of(bulkheadConfig);
     this.paymentBulkhead = bulkheadRegistry.bulkhead(PAYMENT_WRITE);
 
+    this.appliedRateLimitForPeriod = Math.max(1, properties.getRateLimitForPeriod());
+    this.appliedRateLimitRefreshPeriod = properties.getRateLimitRefreshPeriod();
+    this.appliedRateLimitTimeoutDuration = properties.getRateLimitTimeoutDuration();
     RateLimiterConfig rateLimiterConfig = RateLimiterConfig.custom()
-        .limitForPeriod(Math.max(1, properties.getRateLimitForPeriod()))
-        .limitRefreshPeriod(properties.getRateLimitRefreshPeriod())
-        .timeoutDuration(properties.getRateLimitTimeoutDuration())
+        .limitForPeriod(this.appliedRateLimitForPeriod)
+        .limitRefreshPeriod(this.appliedRateLimitRefreshPeriod)
+        .timeoutDuration(this.appliedRateLimitTimeoutDuration)
         .build();
-    RateLimiterRegistry rateLimiterRegistry = RateLimiterRegistry.of(rateLimiterConfig);
-    this.paymentRateLimiter = rateLimiterRegistry.rateLimiter(PAYMENT_WRITE);
+    this.rateLimiterRegistry = RateLimiterRegistry.of(rateLimiterConfig);
+    this.paymentRateLimiter = this.rateLimiterRegistry.rateLimiter(PAYMENT_WRITE);
 
     CircuitBreakerConfig outboxCbConfig = CircuitBreakerConfig.custom()
         .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
@@ -76,6 +96,7 @@ public class PaymentResilienceGuard {
   }
 
   public <T> T executePaymentWrite(Supplier<T> action) {
+    syncWithRuntimeProperties();
     if (!paymentRateLimiter.acquirePermission()) {
       throw new PaymentException.RateLimitExceeded();
     }
@@ -87,6 +108,39 @@ public class PaymentResilienceGuard {
     }
     catch (RequestNotPermitted ex) {
       throw new PaymentException.RateLimitExceeded();
+    }
+  }
+
+  public synchronized void syncWithRuntimeProperties() {
+    int desiredMaxCalls = Math.max(1, properties.getBulkheadMaxConcurrentCalls());
+    Duration desiredMaxWait = properties.getBulkheadMaxWaitDuration();
+    if (desiredMaxCalls != appliedBulkheadMaxConcurrentCalls
+        || !desiredMaxWait.equals(appliedBulkheadMaxWaitDuration)) {
+      paymentBulkhead.changeConfig(BulkheadConfig.custom()
+          .maxConcurrentCalls(desiredMaxCalls)
+          .maxWaitDuration(desiredMaxWait)
+          .build());
+      appliedBulkheadMaxConcurrentCalls = desiredMaxCalls;
+      appliedBulkheadMaxWaitDuration = desiredMaxWait;
+    }
+
+    int desiredLimitForPeriod = Math.max(1, properties.getRateLimitForPeriod());
+    Duration desiredRefreshPeriod = properties.getRateLimitRefreshPeriod();
+    Duration desiredTimeout = properties.getRateLimitTimeoutDuration();
+    if (desiredLimitForPeriod != appliedRateLimitForPeriod
+        || !desiredRefreshPeriod.equals(appliedRateLimitRefreshPeriod)
+        || !desiredTimeout.equals(appliedRateLimitTimeoutDuration)) {
+      RateLimiterConfig updatedConfig = RateLimiterConfig.custom()
+          .limitForPeriod(desiredLimitForPeriod)
+          .limitRefreshPeriod(desiredRefreshPeriod)
+          .timeoutDuration(desiredTimeout)
+          .build();
+      RateLimiter replacement = RateLimiter.of(PAYMENT_WRITE, updatedConfig);
+      rateLimiterRegistry.replace(PAYMENT_WRITE, replacement);
+      paymentRateLimiter = replacement;
+      appliedRateLimitForPeriod = desiredLimitForPeriod;
+      appliedRateLimitRefreshPeriod = desiredRefreshPeriod;
+      appliedRateLimitTimeoutDuration = desiredTimeout;
     }
   }
 
@@ -105,6 +159,7 @@ public class PaymentResilienceGuard {
   }
 
   public ResilienceSnapshot snapshot() {
+    syncWithRuntimeProperties();
     Bulkhead.Metrics bh = paymentBulkhead.getMetrics();
     RateLimiter.Metrics rl = paymentRateLimiter.getMetrics();
     CircuitBreaker.Metrics cb = outboxCircuitBreaker.getMetrics();
